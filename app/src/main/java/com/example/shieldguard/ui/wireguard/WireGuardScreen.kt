@@ -6,20 +6,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,11 +25,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.shieldguard.di.AppContainer
+import com.example.shieldguard.ui.components.GhostButton
+import com.example.shieldguard.ui.components.GlassCard
+import com.example.shieldguard.ui.components.GradientButton
+import com.example.shieldguard.ui.components.ScreenHeader
+import com.example.shieldguard.ui.components.StatusPill
+import com.example.shieldguard.ui.theme.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,7 +56,7 @@ fun WireGuardScreen(container: AppContainer, onBack: () -> Unit) {
             status = try {
                 withContext(Dispatchers.IO) { container.wireGuard.connect(config) }
                 "Connected"
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 "Error: ${e.message ?: e.javaClass.simpleName}"
             }
         }
@@ -60,7 +67,7 @@ fun WireGuardScreen(container: AppContainer, onBack: () -> Unit) {
     }
 
     fun connectWithPermission() {
-        val prepare = VpnService.prepare(context)
+        val prepare = runCatching { VpnService.prepare(context) }.getOrNull()
         if (prepare == null) connect() else permissionLauncher.launch(prepare)
     }
 
@@ -68,51 +75,70 @@ fun WireGuardScreen(container: AppContainer, onBack: () -> Unit) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text("WireGuard", style = MaterialTheme.typography.headlineSmall)
-        }
+        ScreenHeader("WireGuard VPN", "Hide your IP address", onBack = onBack)
 
-        Text(
-            "Paste a WireGuard config from your VPN provider or your own server. " +
-                "It stays in memory only and is never saved. Android allows one VPN at a time, " +
-                "so connecting here turns off the DNS filter.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+        GlassCard {
+            Text("Why this needs a server", fontWeight = FontWeight.Bold, color = Palette.Text)
+            Text(
+                "To hide your IP, your traffic must exit from another machine. Use a WireGuard server you " +
+                    "own (a small cloud VPS works) or a provider that gives WireGuard configs. Paste the " +
+                    ".conf text below. It stays in memory only and is never saved. Android runs one VPN at a " +
+                    "time, so this turns off the Private DNS shield.",
+                color = Palette.Muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
 
         OutlinedTextField(
             value = config,
             onValueChange = { config = it },
             label = { Text("WireGuard config") },
-            minLines = 6,
+            placeholder = { Text("[Interface] … [Peer] …") },
+            minLines = 7,
+            shape = RoundedCornerShape(18.dp),
+            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Palette.Text),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Palette.Cyan,
+                unfocusedBorderColor = Palette.Muted.copy(alpha = 0.4f),
+                focusedLabelColor = Palette.Cyan,
+                unfocusedLabelColor = Palette.Muted,
+                cursorColor = Palette.Cyan,
+                focusedTextColor = Palette.Text,
+                unfocusedTextColor = Palette.Text,
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Button(
+        GradientButton(
+            "Connect",
             onClick = { connectWithPermission() },
             enabled = config.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Connect") }
-
-        OutlinedButton(
+            icon = Icons.Filled.Link,
+        )
+        GhostButton(
+            "Disconnect",
             onClick = {
                 scope.launch {
                     status = try {
                         withContext(Dispatchers.IO) { container.wireGuard.disconnect() }
                         "Disconnected"
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
                         "Error: ${e.message ?: e.javaClass.simpleName}"
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Disconnect") }
+            icon = Icons.Filled.LinkOff,
+            tint = Palette.Muted,
+        )
 
-        Text("Status: $status")
+        val color = when {
+            status == "Connected" -> Palette.Safe
+            status.startsWith("Error") || status.contains("denied") -> Palette.Critical
+            else -> Palette.Muted
+        }
+        StatusPill(status.uppercase(), color)
     }
 }

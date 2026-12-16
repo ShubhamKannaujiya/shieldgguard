@@ -22,6 +22,22 @@ jobs:
       - name: Accept Android licenses
         run: yes | sdkmanager --licenses > /dev/null || true
 
+      # Keep one debug signing key across builds so updates install over the old app.
+      - name: Restore debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ci/debug.keystore
+          key: shieldguard-debug-keystore-v1
+
+      - name: Create debug signing key if missing
+        run: |
+          mkdir -p ci
+          if [ ! -f ci/debug.keystore ]; then
+            keytool -genkeypair -keystore ci/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 8.9
 

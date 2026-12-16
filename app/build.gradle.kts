@@ -13,9 +13,23 @@ android {
         applicationId = "com.example.shieldguard"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        // Stable debug key kept in the CI cache, so each new build installs
+        // over the previous one instead of failing with a signature mismatch.
+        getByName("debug") {
+            val fixedKey = rootProject.file("ci/debug.keystore")
+            if (fixedKey.exists()) {
+                storeFile = fixedKey
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildFeatures {
@@ -68,6 +82,7 @@ dependencies {
 
     // Encryption at rest for the scan-history database.
     implementation("net.zetetic:sqlcipher-android:4.6.1")
+    implementation("androidx.sqlite:sqlite-ktx:2.4.0")
 
     // WireGuard tunnel (official library). Runs as its own VpnService.
     implementation("com.wireguard.android:tunnel:1.0.20230706")

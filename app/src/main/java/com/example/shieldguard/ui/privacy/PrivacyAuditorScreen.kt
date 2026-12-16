@@ -1,13 +1,23 @@
 package com.example.shieldguard.ui.privacy
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Accessibility
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GetApp
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,12 +29,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.shieldguard.core.model.SensitiveCategory
 import com.example.shieldguard.di.AppContainer
 import com.example.shieldguard.privacy.PrivacyAuditor.AppAccess
+import com.example.shieldguard.ui.components.AppIcon
+import com.example.shieldguard.ui.components.GlassCard
+import com.example.shieldguard.ui.components.IconBadge
+import com.example.shieldguard.ui.components.ScreenHeader
+import com.example.shieldguard.ui.theme.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -34,7 +53,9 @@ fun PrivacyAuditorScreen(container: AppContainer) {
     var rows by remember { mutableStateOf<List<AppAccess>?>(null) }
 
     LaunchedEffect(Unit) {
-        rows = withContext(Dispatchers.IO) { container.privacyAuditor.audit() }
+        rows = withContext(Dispatchers.IO) {
+            runCatching { container.privacyAuditor.audit() }.getOrDefault(emptyList())
+        }
     }
 
     val groups = rows.orEmpty()
@@ -43,42 +64,69 @@ fun PrivacyAuditorScreen(container: AppContainer) {
         .entries
         .sortedBy { it.key.ordinal }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Privacy auditor", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Apps that can access sensitive data. Tap an app to open its permission settings.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { ScreenHeader("Privacy auditor", "Who can reach your sensitive data. Tap an app to revoke access.") }
 
         val loaded = rows
         when {
-            loaded == null -> CircularProgressIndicator(Modifier.padding(top = 24.dp).align(Alignment.CenterHorizontally))
-            loaded.isEmpty() -> Text("No apps with sensitive access found.", modifier = Modifier.padding(top = 16.dp))
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-            ) {
-                groups.forEach { (category, apps) ->
-                    item(key = "header-${category.name}") {
+            loaded == null -> item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = Palette.Cyan)
+                    Text("Auditing apps…", color = Palette.Muted)
+                }
+            }
+            loaded.isEmpty() -> item {
+                GlassCard { Text("No apps with sensitive access found.", color = Palette.Safe) }
+            }
+            else -> groups.forEach { (category, apps) ->
+                item(key = "header-${category.name}") {
+                    val (icon, tint) = category.visual()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        IconBadge(icon, tint, size = 36.dp)
                         Text(
-                            "${category.label()} (${apps.size})",
+                            category.label(),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 12.dp),
+                            color = Palette.Text,
+                            modifier = Modifier.weight(1f),
                         )
+                        Text("${apps.size}", color = tint, fontWeight = FontWeight.Black, fontSize = 18.sp)
                     }
-                    items(apps, key = { "${category.name}-${it.packageName}" }) { app ->
-                        Card(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    context.startActivity(container.privacyAuditor.appSettingsIntent(app.packageName))
-                                },
-                        ) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(app.label, fontWeight = FontWeight.SemiBold)
-                                Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                }
+                items(apps, key = { "${category.name}-${it.packageName}" }) { app ->
+                    GlassCard(
+                        contentPadding = 14.dp,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(container.privacyAuditor.appSettingsIntent(app.packageName))
                             }
+                        },
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AppIcon(app.packageName, size = 40.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    app.label,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Palette.Text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    app.packageName,
+                                    color = Palette.Muted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text("›", color = Palette.Muted, fontSize = 24.sp)
                         }
                     }
                 }
@@ -98,4 +146,17 @@ private fun SensitiveCategory.label(): String = when (this) {
     SensitiveCategory.OVERLAY -> "Draw over other apps"
     SensitiveCategory.INSTALL_PACKAGES -> "Install other apps"
     SensitiveCategory.ACCESSIBILITY -> "Accessibility service"
+}
+
+private fun SensitiveCategory.visual(): Pair<ImageVector, Color> = when (this) {
+    SensitiveCategory.SMS -> Icons.Filled.Sms to Palette.Warning
+    SensitiveCategory.CALL_LOG -> Icons.Filled.Call to Palette.Warning
+    SensitiveCategory.CAMERA -> Icons.Filled.CameraAlt to Palette.Pink
+    SensitiveCategory.MICROPHONE -> Icons.Filled.Mic to Palette.Pink
+    SensitiveCategory.BACKGROUND_LOCATION -> Icons.Filled.LocationOn to Palette.Critical
+    SensitiveCategory.CONTACTS -> Icons.Filled.Contacts to Palette.Cyan
+    SensitiveCategory.ALL_FILES -> Icons.Filled.Folder to Palette.Violet
+    SensitiveCategory.OVERLAY -> Icons.Filled.Layers to Palette.Critical
+    SensitiveCategory.INSTALL_PACKAGES -> Icons.Filled.GetApp to Palette.Critical
+    SensitiveCategory.ACCESSIBILITY -> Icons.Filled.Accessibility to Palette.Critical
 }
