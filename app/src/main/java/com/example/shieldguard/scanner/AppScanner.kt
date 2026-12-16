@@ -44,7 +44,7 @@ class AppScanner(
     }
 
     private suspend fun scanInternal(info: PackageInfo, a11yPackages: Set<String>): AppScanReport {
-        val app = info.applicationInfo
+        val appInfo = info.applicationInfo
         val system = PackageQueries.isSystem(info)
         val installer = PackageQueries.installerOf(pm, info.packageName)
         val sideloaded = !system && installer !in PackageQueries.trustedInstallers
@@ -55,7 +55,9 @@ class AppScanner(
             sideloaded = sideloaded,
         )
 
-        val sha = runCatching { Hashing.sha256(File(app.sourceDir).inputStream()) }.getOrDefault("")
+        val sha = appInfo?.let {
+            runCatching { Hashing.sha256(File(it.sourceDir).inputStream()) }.getOrDefault("")
+        } ?: ""
         val findings = assessment.findings.toMutableList()
         var score = assessment.score
 
@@ -78,7 +80,7 @@ class AppScanner(
 
         return AppScanReport(
             packageName = info.packageName,
-            label = pm.getApplicationLabel(app).toString(),
+            label = appInfo?.let { pm.getApplicationLabel(it).toString() } ?: info.packageName,
             sha256 = sha,
             isSystemApp = system,
             installer = installer,

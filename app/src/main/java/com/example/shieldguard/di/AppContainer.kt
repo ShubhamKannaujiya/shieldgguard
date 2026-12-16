@@ -25,7 +25,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
-import net.zetetic.database.sqlcipher.SQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
@@ -40,7 +39,6 @@ class AppContainer(context: Context) {
 
     /** History DB is encrypted with SQLCipher. The key is wrapped by the Android Keystore. */
     private val database: AppDatabase = run {
-        SQLiteDatabase.loadLibs(context)
         val passphrase = DatabaseKeyProvider(context).passphrase()
         Room.databaseBuilder(context, AppDatabase::class.java, "shieldguard.db")
             .openHelperFactory(SupportOpenHelperFactory(passphrase))

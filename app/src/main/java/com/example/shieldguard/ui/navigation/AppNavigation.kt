@@ -18,7 +18,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.findStartDestination
 import com.example.shieldguard.di.AppContainer
 import com.example.shieldguard.ui.dashboard.DashboardScreen
 import com.example.shieldguard.ui.privacy.PrivacyAuditorScreen
@@ -52,7 +51,7 @@ fun AppNavigation(container: AppContainer) {
                         selected = currentRoute == tab.route,
                         onClick = {
                             nav.navigate(tab.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                popUpTo(nav.graph.startDestinationId) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }

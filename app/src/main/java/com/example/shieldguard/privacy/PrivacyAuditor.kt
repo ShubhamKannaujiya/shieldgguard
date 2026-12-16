@@ -33,7 +33,8 @@ class PrivacyAuditor(private val context: Context) {
                 } else {
                     AppAccess(
                         packageName = info.packageName,
-                        label = pm.getApplicationLabel(info.applicationInfo).toString(),
+                        label = info.applicationInfo?.let { pm.getApplicationLabel(it).toString() }
+                            ?: info.packageName,
                         categories = categories,
                     )
                 }
