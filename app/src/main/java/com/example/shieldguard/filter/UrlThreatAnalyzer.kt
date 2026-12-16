@@ -41,6 +41,8 @@ class UrlThreatAnalyzer(private val blockedDomains: Set<String>) {
         if (host in SHORTENERS) flag(15, "URL shortener hides the destination")
         if (host.substringAfterLast('.') in SUSPICIOUS_TLDS) flag(15, "High-abuse top-level domain")
         if (LURE_WORDS.any { it in host }) flag(20, "Login or verify wording in the domain")
+        val path = uri.rawPath?.lowercase().orEmpty()
+        if (LURE_WORDS.any { it in path }) flag(20, "Login or verify wording in the path")
         if (host.count { it == '.' } >= 4) flag(10, "Long chain of subdomains")
 
         return UrlVerdict(raw, host, score.coerceAtMost(100), reasons)
