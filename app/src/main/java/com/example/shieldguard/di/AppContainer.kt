@@ -11,6 +11,7 @@ import com.example.shieldguard.data.DatabaseKeyProvider
 import com.example.shieldguard.data.ScanHistoryRepository
 import com.example.shieldguard.filter.BuiltInBlocklist
 import com.example.shieldguard.filter.SmsScamAnalyzer
+import com.example.shieldguard.filter.TrackerBlocklist
 import com.example.shieldguard.filter.UrlThreatAnalyzer
 import com.example.shieldguard.network.WifiInspector
 import com.example.shieldguard.network.WireGuardManager
@@ -39,9 +40,12 @@ class AppContainer(context: Context) {
 
     /** History DB is encrypted with SQLCipher. The key is wrapped by the Android Keystore. */
     private val database: AppDatabase = run {
+        // sqlcipher-android needs its native library loaded before the first database open.
+        System.loadLibrary("sqlcipher")
         val passphrase = DatabaseKeyProvider(context).passphrase()
         Room.databaseBuilder(context, AppDatabase::class.java, "shieldguard.db")
             .openHelperFactory(SupportOpenHelperFactory(passphrase))
+            .fallbackToDestructiveMigration()
             .build()
     }
     val history = ScanHistoryRepository(database.scanDao())
@@ -56,17 +60,17 @@ class AppContainer(context: Context) {
     val appScanner = AppScanner(context, signatures, threatIntel)
     val fileScanner = FileScanner(context, signatures)
 
-    /** Domains the DNS sinkhole blocks. Replace with a maintained feed. */
-    val dnsBlocklist: Set<String> = BuiltInBlocklist.domains
+    /** Domains the on-device DNS shield blocks: known-bad sites plus common trackers and ad servers. */
+    val dnsBlocklist: Set<String> = BuiltInBlocklist.domains + TrackerBlocklist.domains
     val urlAnalyzer = UrlThreatAnalyzer(BuiltInBlocklist.domains)
     val smsAnalyzer = SmsScamAnalyzer(urlAnalyzer)
 
     val wifiInspector = WifiInspector(context)
     val privacyAuditor = PrivacyAuditor(context)
     val deviceHealth = DeviceHealth()
-    val orchestrator = SecurityCheckOrchestrator(appScanner, wifiInspector, deviceHealth, history)
+    val orchestrator = SecurityCheckOrchestrator(appScanner, fileScanner, wifiInspector, deviceHealth, history)
     val wireGuard by lazy { WireGuardManager(context) }
 
-    /** Latest quick-scan result, shared between the dashboard and the results screen. */
+    /** Latest scan result, shared between the dashboard and the results screen. */
     val lastQuickScan = MutableStateFlow<SecurityCheckOrchestrator.QuickScanResult?>(null)
 }

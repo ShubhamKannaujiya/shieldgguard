@@ -29,34 +29,36 @@ class WifiInspector(private val context: Context) {
 
     /**
      * Inspects the active Wi-Fi connection. SSID, BSSID and scan results need location permission;
-     * without it those fields come back null and security is UNKNOWN.
+     * without it those fields come back null and security is UNKNOWN. Every system call is guarded,
+     * because OEM builds throw SecurityException in different places.
      */
     fun inspect(): WifiReport {
-        val cm = context.getSystemService(ConnectivityManager::class.java)
-        val wm = context.applicationContext.getSystemService(WifiManager::class.java)
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return unavailable()
+        val wm = context.applicationContext.getSystemService(WifiManager::class.java) ?: return unavailable()
 
-        val network = cm.activeNetwork
-        val caps = network?.let { cm.getNetworkCapabilities(it) }
+        val network = runCatching { cm.activeNetwork }.getOrNull()
+        val caps = network?.let { runCatching { cm.getNetworkCapabilities(it) }.getOrNull() }
         if (network == null || caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-            return disconnected()
+            return unavailable()
         }
 
         @Suppress("DEPRECATION")
-        val info = wm.connectionInfo
+        val info = runCatching { wm.connectionInfo }.getOrNull()
         val ssid = info?.ssid?.takeUnless { it == WifiManager.UNKNOWN_SSID }?.removeSurrounding("\"")
         val bssid = info?.bssid?.takeUnless { it == "02:00:00:00:00:00" }
 
-        @Suppress("DEPRECATION")
-        val capabilities = bssid?.let { id -> wm.scanResults.firstOrNull { it.BSSID == id }?.capabilities }
+        val capabilities = bssid?.let { id ->
+            runCatching { wm.scanResults.orEmpty().firstOrNull { it.BSSID == id }?.capabilities }.getOrNull()
+        }
         val security = capabilities?.let { classify(it) } ?: Security.UNKNOWN
 
-        val lp = cm.getLinkProperties(network)
+        val lp = runCatching { cm.getLinkProperties(network) }.getOrNull()
         val ip = lp?.linkAddresses?.firstOrNull { it.address is Inet4Address }?.address?.hostAddress
         val dns = lp?.dnsServers?.mapNotNull { it.hostAddress }.orEmpty()
         val captive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
 
         // ARP check: if the gateway's MAC changes for the same network, someone may be spoofing it.
-        val gatewayMac = gatewayIpOf(wm)?.let { macFromArp(it) }
+        val gatewayMac = runCatching { gatewayIpOf(wm)?.let { macFromArp(it) } }.getOrNull()
         val prefs = context.getSharedPreferences("wifi_inspector", Context.MODE_PRIVATE)
         val key = "gw_mac|" + (ssid ?: "unknown")
         val previous = prefs.getString(key, null)
@@ -119,6 +121,13 @@ class WifiInspector(private val context: Context) {
         }
     }
 
+    /** Report used when there is no Wi-Fi connection or it can't be read. */
+    fun unavailable() = WifiReport(
+        connected = false, ssid = null, bssid = null, security = Security.UNKNOWN,
+        ipAddress = null, dnsServers = emptyList(), captivePortal = false,
+        gatewayMac = null, gatewayChanged = false, findings = emptyList(), risk = 0,
+    )
+
     private fun Severity.risk(): Int = when (this) {
         Severity.CRITICAL -> 80
         Severity.HIGH -> 50
@@ -126,12 +135,6 @@ class WifiInspector(private val context: Context) {
         Severity.LOW -> 5
         Severity.INFO -> 0
     }
-
-    private fun disconnected() = WifiReport(
-        connected = false, ssid = null, bssid = null, security = Security.UNKNOWN,
-        ipAddress = null, dnsServers = emptyList(), captivePortal = false,
-        gatewayMac = null, gatewayChanged = false, findings = emptyList(), risk = 0,
-    )
 
     @Suppress("DEPRECATION")
     private fun gatewayIpOf(wm: WifiManager): String? {

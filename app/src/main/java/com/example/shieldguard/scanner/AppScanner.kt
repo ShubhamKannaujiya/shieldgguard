@@ -7,6 +7,7 @@ import com.example.shieldguard.core.model.AppScanReport
 import com.example.shieldguard.core.model.Finding
 import com.example.shieldguard.core.model.Severity
 import com.example.shieldguard.core.scoring.PermissionRiskScorer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -21,12 +22,29 @@ class AppScanner(
     /** Scans every user-installed app. Calls onProgress(done, total) after each one. */
     suspend fun scanUserApps(
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): List<AppScanReport> = scanApps(includeSystem = false, onProgress = onProgress)
+
+    /**
+     * Scans installed apps; with [includeSystem] also preinstalled system apps (full scan).
+     * One unreadable package is skipped instead of failing the whole scan.
+     */
+    suspend fun scanApps(
+        includeSystem: Boolean,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): List<AppScanReport> = withContext(Dispatchers.IO) {
-        val targets = PackageQueries.installed(pm).filterNot { PackageQueries.isSystem(it) }
-        val a11y = PackageQueries.accessibilityPackages(context)
+        val targets = runCatching { PackageQueries.installed(pm) }.getOrDefault(emptyList())
+            .filter { includeSystem || !PackageQueries.isSystem(it) }
+            .filter { it.packageName != context.packageName }
+        val a11y = runCatching { PackageQueries.accessibilityPackages(context) }.getOrDefault(emptySet())
         val reports = ArrayList<AppScanReport>(targets.size)
         targets.forEachIndexed { index, info ->
-            reports += scanInternal(info, a11y)
+            try {
+                reports += scanInternal(info, a11y)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Skip this package; keep scanning the rest.
+            }
             onProgress(index + 1, targets.size)
         }
         reports.sortedByDescending { it.riskScore }
@@ -40,7 +58,7 @@ class AppScanner(
         } catch (e: PackageManager.NameNotFoundException) {
             return@withContext null
         }
-        scanInternal(info, PackageQueries.accessibilityPackages(context))
+        runCatching { scanInternal(info, PackageQueries.accessibilityPackages(context)) }.getOrNull()
     }
 
     private suspend fun scanInternal(info: PackageInfo, a11yPackages: Set<String>): AppScanReport {
@@ -56,10 +74,10 @@ class AppScanner(
         )
 
         val sha = appInfo?.let {
-            runCatching { Hashing.sha256(File(it.sourceDir).inputStream()) }.getOrDefault("")
+            runCatching { File(it.sourceDir).inputStream().use { s -> Hashing.sha256(s) } }.getOrDefault("")
         } ?: ""
         val findings = assessment.findings.toMutableList()
-        var score = assessment.score
+        var score = if (system) assessment.score / 2 else assessment.score   // system apps are vetted by the OEM
 
         if (sha.isNotEmpty() && signatures.isKnownBadHash(sha)) {
             score = 100
@@ -80,7 +98,8 @@ class AppScanner(
 
         return AppScanReport(
             packageName = info.packageName,
-            label = appInfo?.let { pm.getApplicationLabel(it).toString() } ?: info.packageName,
+            label = appInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() }
+                ?: info.packageName,
             sha256 = sha,
             isSystemApp = system,
             installer = installer,

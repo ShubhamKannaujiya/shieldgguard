@@ -11,12 +11,19 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Full scan: read files in shared storage. Android 9-10 use READ, Android 11+ use all-files access. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
 
     <application
         android:name=".ShieldGuardApp"
         android:allowBackup="false"
-        android:icon="@android:drawable/sym_def_app_icon"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="ShieldGuard"
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.ShieldGuard">
 
@@ -49,7 +56,7 @@
             </intent-filter>
         </service>
 
-        <!-- DNS-filter VPN skeleton. Not started from the UI yet; see ShieldVpnService. -->
+        <!-- Private DNS shield: on-device VPN with DNS-over-HTTPS and tracker blocking. No server. -->
         <service
             android:name=".network.ShieldVpnService"
             android:exported="false"

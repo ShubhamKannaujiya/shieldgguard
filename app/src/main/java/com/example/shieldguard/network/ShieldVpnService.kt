@@ -7,21 +7,22 @@ import com.example.shieldguard.ShieldGuardApp
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
+import java.net.URL
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import javax.net.ssl.HttpsURLConnection
 
 /**
- * DNS-sinkhole VPN. Only DNS queries to VPN_DNS enter the tunnel, so everything else on the
- * device keeps its normal route.
+ * Private DNS shield. Runs entirely on the phone, with no VPN server.
  *
- * For each query: blocked names get an NXDOMAIN reply. Everything else is forwarded to
- * UPSTREAM_DNS through a socket passed to protect(), so it bypasses the tunnel and doesn't loop.
+ * Only DNS queries enter the tunnel; all other traffic keeps its normal route. For each query:
+ * - trackers, ad servers and known-bad domains get an NXDOMAIN reply (blocked on-device);
+ * - everything else is sent encrypted as DNS-over-HTTPS to Cloudflare (1.1.1.1), so your ISP and
+ *   the Wi-Fi owner can't see or tamper with the names you look up.
  *
- * Limits: DNS over TCP and DNS-over-HTTPS are not filtered. Only one VPN can be active at a time.
+ * It does not hide your IP address: that needs a remote server (WireGuard screen) or Tor.
+ * ShieldGuard itself is excluded from the tunnel, so its own DoH requests can't loop back in.
  */
 class ShieldVpnService : VpnService() {
 
@@ -36,27 +37,34 @@ class ShieldVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startFilter()
+        try {
+            startFilter()
+        } catch (e: Exception) {
+            stopFilter()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
     private fun startFilter() {
         if (running) return
-        val pfd = Builder()
-            .setSession("ShieldGuard DNS filter")
+        val builder = Builder()
+            .setSession("ShieldGuard private DNS")
             .addAddress(VPN_ADDRESS, 32)
             .addDnsServer(VPN_DNS)
             .addRoute(VPN_DNS, 32)
             .setBlocking(true)
-            .establish()
+        runCatching { builder.addDisallowedApplication(packageName) }
+        val pfd = builder.establish()
         if (pfd == null) {
             stopSelf()          // permission was revoked or another VPN took over
             return
         }
         tunnel = pfd
         running = true
-        pool = Executors.newCachedThreadPool()
-        worker = Thread({ readLoop(pfd) }, "dns-sinkhole").apply { start() }
+        pool = Executors.newFixedThreadPool(8)
+        worker = Thread({ readLoop(pfd) }, "dns-shield").apply { start() }
     }
 
     private fun readLoop(pfd: ParcelFileDescriptor) {
@@ -80,34 +88,42 @@ class ShieldVpnService : VpnService() {
                     try {
                         pool?.execute { forward(datagram, output) }
                     } catch (e: RejectedExecutionException) {
-                        break   // pool shut down: the filter is stopping
+                        break   // pool shut down: the shield is stopping
                     }
                 }
             }
         } catch (e: IOException) {
             // Tunnel closed; the loop ends.
+        } catch (e: RuntimeException) {
+            // Malformed packet or shutdown race; the loop ends instead of crashing the app.
         }
     }
 
     private fun forward(datagram: Ipv4Udp.Datagram, output: FileOutputStream) {
         try {
-            DatagramSocket().use { socket ->
-                if (!protect(socket)) return
-                socket.soTimeout = UPSTREAM_TIMEOUT_MS
-                val upstream = InetAddress.getByName(UPSTREAM_DNS)
-                socket.send(DatagramPacket(datagram.payload, datagram.payload.size, upstream, 53))
+            val answer = queryDoh(datagram.payload) ?: return
+            write(output, Ipv4Udp.build(datagram.dstIp, datagram.srcIp, 53, datagram.srcPort, answer))
+        } catch (e: Exception) {
+            // Upstream failed or the tunnel closed; the client will retry.
+        }
+    }
 
-                val buf = ByteArray(1500)
-                val response = DatagramPacket(buf, buf.size)
-                socket.receive(response)
-                val reply = Ipv4Udp.build(
-                    datagram.dstIp, datagram.srcIp, 53, datagram.srcPort,
-                    buf.copyOf(response.length),
-                )
-                write(output, reply)
-            }
+    /** RFC 8484 DNS-over-HTTPS POST. Returns the raw DNS answer, or null on any failure. */
+    private fun queryDoh(query: ByteArray): ByteArray? {
+        val conn = URL(DOH_URL).openConnection() as HttpsURLConnection
+        return try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = TIMEOUT_MS
+            conn.readTimeout = TIMEOUT_MS
+            conn.setRequestProperty("Content-Type", "application/dns-message")
+            conn.setRequestProperty("Accept", "application/dns-message")
+            conn.outputStream.use { it.write(query) }
+            if (conn.responseCode != 200) null else conn.inputStream.use { it.readBytes() }
         } catch (e: IOException) {
-            // Upstream timed out or failed; the client will retry.
+            null
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -119,7 +135,7 @@ class ShieldVpnService : VpnService() {
         running = false
         pool?.shutdownNow()
         pool = null
-        tunnel?.close()
+        runCatching { tunnel?.close() }
         tunnel = null
         worker = null
     }
@@ -138,7 +154,7 @@ class ShieldVpnService : VpnService() {
         const val ACTION_STOP = "com.example.shieldguard.VPN_STOP"
         private const val VPN_ADDRESS = "10.111.111.1"
         private const val VPN_DNS = "10.111.111.2"
-        private const val UPSTREAM_DNS = "1.1.1.1"
-        private const val UPSTREAM_TIMEOUT_MS = 3000
+        private const val DOH_URL = "https://1.1.1.1/dns-query"
+        private const val TIMEOUT_MS = 5000
     }
 }

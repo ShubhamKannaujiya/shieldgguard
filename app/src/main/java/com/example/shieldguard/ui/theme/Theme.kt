@@ -1,23 +1,66 @@
 package com.example.shieldguard.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.example.shieldguard.core.model.ThreatLevel
 
-val SafeColor = Color(0xFF2E7D32)
-val WarningColor = Color(0xFFEF8F00)
-val CriticalColor = Color(0xFFC62828)
+/** Neon-on-midnight palette. The app is always dark. */
+object Palette {
+    val Bg = Color(0xFF05080F)
+    val Surface = Color(0xFF0E1424)
+    val SurfaceHigh = Color(0xFF172038)
+    val Cyan = Color(0xFF00E5FF)
+    val Violet = Color(0xFF7C4DFF)
+    val Pink = Color(0xFFFF4FD8)
+    val Text = Color(0xFFEAF2FF)
+    val Muted = Color(0xFF8A97B5)
+    val Safe = Color(0xFF00E68A)
+    val Warning = Color(0xFFFFB547)
+    val Critical = Color(0xFFFF4D6D)
+}
 
-private val LightScheme = lightColorScheme(primary = Color(0xFF0B57D0), secondary = Color(0xFF3A6A8C))
-private val DarkScheme = darkColorScheme(primary = Color(0xFFA8C7FA), secondary = Color(0xFFB8CAD9))
+val SafeColor = Palette.Safe
+val WarningColor = Palette.Warning
+val CriticalColor = Palette.Critical
+
+val AccentBrush: Brush = Brush.linearGradient(listOf(Palette.Cyan, Palette.Violet))
+val VioletBrush: Brush = Brush.linearGradient(listOf(Palette.Violet, Palette.Pink))
+val DangerBrush: Brush = Brush.linearGradient(listOf(Palette.Pink, Palette.Critical))
+
+private val DarkScheme = darkColorScheme(
+    primary = Palette.Cyan,
+    onPrimary = Palette.Bg,
+    secondary = Palette.Violet,
+    onSecondary = Color.White,
+    background = Palette.Bg,
+    onBackground = Palette.Text,
+    surface = Palette.Surface,
+    onSurface = Palette.Text,
+    surfaceVariant = Palette.SurfaceHigh,
+    onSurfaceVariant = Palette.Muted,
+    error = Palette.Critical,
+    outline = Palette.Muted,
+)
+
+private val AppTypography = Typography().let { t ->
+    t.copy(
+        displayMedium = t.displayMedium.copy(fontWeight = FontWeight.Black, letterSpacing = (-1).sp),
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold),
+        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp),
+    )
+}
 
 @Composable
-fun ShieldGuardTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, content = content)
+fun ShieldGuardTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = DarkScheme, typography = AppTypography, content = content)
 }
 
 fun ThreatLevel.color(): Color = when (this) {
