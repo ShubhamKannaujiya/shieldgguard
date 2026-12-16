@@ -1,0 +1,91 @@
+package com.example.shieldguard.ui.navigation
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.findStartDestination
+import com.example.shieldguard.di.AppContainer
+import com.example.shieldguard.ui.dashboard.DashboardScreen
+import com.example.shieldguard.ui.privacy.PrivacyAuditorScreen
+import com.example.shieldguard.ui.ransomware.RansomwareScreen
+import com.example.shieldguard.ui.scan.ScanResultsScreen
+import com.example.shieldguard.ui.settings.SettingsScreen
+import com.example.shieldguard.ui.wifi.WifiInspectorScreen
+import com.example.shieldguard.ui.wireguard.WireGuardScreen
+
+private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+    HOME("home", "Home", Icons.Filled.Shield),
+    WIFI("wifi", "Wi-Fi", Icons.Filled.Wifi),
+    PRIVACY("privacy", "Privacy", Icons.Filled.PrivacyTip),
+    SETTINGS("settings", "Settings", Icons.Filled.Settings),
+}
+
+private const val RESULTS_ROUTE = "results"
+private const val WIREGUARD_ROUTE = "wireguard"
+private const val RANSOMWARE_ROUTE = "ransomware"
+
+@Composable
+fun AppNavigation(container: AppContainer) {
+    val nav = rememberNavController()
+    val currentRoute = nav.currentBackStackEntryAsState().value?.destination?.route
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                Tab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = currentRoute == tab.route,
+                        onClick = {
+                            nav.navigate(tab.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(nav, startDestination = Tab.HOME.route, modifier = Modifier.padding(padding)) {
+            composable(Tab.HOME.route) {
+                DashboardScreen(container, onOpenResults = { nav.navigate(RESULTS_ROUTE) })
+            }
+            composable(RESULTS_ROUTE) {
+                ScanResultsScreen(container, onBack = { nav.popBackStack() })
+            }
+            composable(Tab.WIFI.route) { WifiInspectorScreen(container) }
+            composable(Tab.PRIVACY.route) { PrivacyAuditorScreen(container) }
+            composable(Tab.SETTINGS.route) {
+                SettingsScreen(
+                    container = container,
+                    onOpenWireGuard = { nav.navigate(WIREGUARD_ROUTE) },
+                    onOpenRansomware = { nav.navigate(RANSOMWARE_ROUTE) },
+                )
+            }
+            composable(WIREGUARD_ROUTE) {
+                WireGuardScreen(container, onBack = { nav.popBackStack() })
+            }
+            composable(RANSOMWARE_ROUTE) {
+                RansomwareScreen(onBack = { nav.popBackStack() })
+            }
+        }
+    }
+}
