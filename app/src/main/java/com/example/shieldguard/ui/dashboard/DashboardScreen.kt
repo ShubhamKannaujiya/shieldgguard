@@ -74,6 +74,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.shieldguard.CrashLog
 import com.example.shieldguard.core.SecurityCheckOrchestrator
+import com.example.shieldguard.core.isMalware
 import com.example.shieldguard.core.model.ThreatLevel
 import com.example.shieldguard.core.scoring.ScoreBreakdown
 import com.example.shieldguard.core.scoring.SecurityScoreEngine
@@ -219,8 +220,11 @@ fun DashboardScreen(container: AppContainer, onOpenResults: () -> Unit) {
         if (hasStorageAccess(context)) vm.runFullScan(includeStorage = true) else askStorage = true
     }
 
-    val done = (state as? ScanUiState.Done)?.result
+    val latest by container.lastQuickScan.collectAsState()
+    val trusted by container.trustedApps.collectAsState()
     val running = state as? ScanUiState.Running
+    // Follow the shared result so trusting apps or quarantining files updates the score here too.
+    val done = if (running != null) null else latest
 
     Column(
         Modifier
@@ -279,8 +283,8 @@ fun DashboardScreen(container: AppContainer, onOpenResults: () -> Unit) {
             when {
                 running != null -> StatusPill(if (running.full) "FULL SCAN RUNNING" else "QUICK SCAN RUNNING", Palette.Cyan)
                 done != null -> {
-                    val level = overallLevel(done)
-                    StatusPill(statusText(level), level.color())
+                    val (text, color) = statusOf(done, trusted)
+                    StatusPill(text, color)
                 }
                 else -> StatusPill("NOT SCANNED YET", Palette.Muted)
             }
@@ -322,12 +326,17 @@ fun DashboardScreen(container: AppContainer, onOpenResults: () -> Unit) {
                     tint = Palette.Cyan,
                     modifier = Modifier.weight(1f),
                 )
-                val threats = done.apps.count { it.level != ThreatLevel.SAFE } + done.fileThreats.size
+                val malware = done.apps.count { it.isMalware() } + done.fileThreats.size
+                val review = reviewCount(done, trusted)
                 MiniStat(
-                    label = "Flagged",
-                    value = threats.toString(),
+                    label = if (malware > 0) "Malware" else "To review",
+                    value = (if (malware > 0) malware else review).toString(),
                     icon = Icons.Filled.BugReport,
-                    tint = if (threats == 0) Palette.Safe else Palette.Critical,
+                    tint = when {
+                        malware > 0 -> Palette.Critical
+                        review > 0 -> Palette.Warning
+                        else -> Palette.Safe
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 MiniStat(
@@ -355,9 +364,9 @@ fun DashboardScreen(container: AppContainer, onOpenResults: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     IconBadge(Icons.Filled.Assessment, Palette.Violet)
                     Column(Modifier.weight(1f)) {
-                        Text("Detailed results", fontWeight = FontWeight.Bold, color = Palette.Text)
+                        Text("Review & fix", fontWeight = FontWeight.Bold, color = Palette.Text)
                         Text(
-                            "Every app, its risk score and why",
+                            "See why each app was flagged and fix it in one tap",
                             color = Palette.Muted,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -536,16 +545,17 @@ private fun scoreLabel(score: Int): String = when {
     else -> "AT RISK"
 }
 
-private fun statusText(level: ThreatLevel): String = when (level) {
-    ThreatLevel.SAFE -> "NO THREATS FOUND"
-    ThreatLevel.WARNING -> "RISKY APPS FOUND"
-    ThreatLevel.CRITICAL -> "THREATS FOUND"
-}
+private fun reviewCount(result: SecurityCheckOrchestrator.QuickScanResult, trusted: Set<String>): Int =
+    result.apps.count { !it.isMalware() && it.packageName !in trusted && it.level != ThreatLevel.SAFE }
 
-private fun overallLevel(result: SecurityCheckOrchestrator.QuickScanResult): ThreatLevel = when {
-    result.fileThreats.isNotEmpty() || result.apps.any { it.level == ThreatLevel.CRITICAL } -> ThreatLevel.CRITICAL
-    result.apps.any { it.level == ThreatLevel.WARNING } -> ThreatLevel.WARNING
-    else -> ThreatLevel.SAFE
+private fun statusOf(result: SecurityCheckOrchestrator.QuickScanResult, trusted: Set<String>): Pair<String, Color> {
+    val malware = result.apps.count { it.isMalware() } + result.fileThreats.size
+    val review = reviewCount(result, trusted)
+    return when {
+        malware > 0 -> "$malware THREAT${if (malware == 1) "" else "S"} FOUND" to Palette.Critical
+        review > 0 -> "$review APP${if (review == 1) "" else "S"} TO REVIEW" to Palette.Warning
+        else -> "NO THREATS FOUND" to Palette.Safe
+    }
 }
 
 private fun wifiShort(result: SecurityCheckOrchestrator.QuickScanResult): String = when {
