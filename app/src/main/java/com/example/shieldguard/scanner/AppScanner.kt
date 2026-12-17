@@ -77,7 +77,12 @@ class AppScanner(
             runCatching { File(it.sourceDir).inputStream().use { s -> Hashing.sha256(s) } }.getOrDefault("")
         } ?: ""
         val findings = assessment.findings.toMutableList()
-        var score = if (system) assessment.score / 2 else assessment.score   // system apps are vetted by the OEM
+        // Reputation discount: OEM system apps and store-vetted apps commonly need SMS/overlay for OTPs.
+        var score = when {
+            system -> assessment.score / 2
+            installer in PackageQueries.trustedInstallers -> assessment.score * 3 / 5
+            else -> assessment.score
+        }
 
         if (sha.isNotEmpty() && signatures.isKnownBadHash(sha)) {
             score = 100

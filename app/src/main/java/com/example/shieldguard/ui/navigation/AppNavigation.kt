@@ -26,6 +26,7 @@ import com.example.shieldguard.di.AppContainer
 import com.example.shieldguard.ui.components.AppBackground
 import com.example.shieldguard.ui.dashboard.DashboardScreen
 import com.example.shieldguard.ui.privacy.PrivacyAuditorScreen
+import com.example.shieldguard.ui.quarantine.QuarantineScreen
 import com.example.shieldguard.ui.ransomware.RansomwareScreen
 import com.example.shieldguard.ui.scan.ScanResultsScreen
 import com.example.shieldguard.ui.settings.SettingsScreen
@@ -43,6 +44,7 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 private const val RESULTS_ROUTE = "results"
 private const val WIREGUARD_ROUTE = "wireguard"
 private const val RANSOMWARE_ROUTE = "ransomware"
+private const val QUARANTINE_ROUTE = "quarantine"
 
 @Composable
 fun AppNavigation(container: AppContainer) {
@@ -94,10 +96,14 @@ fun AppNavigation(container: AppContainer) {
                         container = container,
                         onOpenWireGuard = { nav.navigate(WIREGUARD_ROUTE) },
                         onOpenRansomware = { nav.navigate(RANSOMWARE_ROUTE) },
+                        onOpenQuarantine = { nav.navigate(QUARANTINE_ROUTE) },
                     )
                 }
                 composable(WIREGUARD_ROUTE) {
                     WireGuardScreen(container, onBack = { nav.popBackStack() })
+                }
+                composable(QUARANTINE_ROUTE) {
+                    QuarantineScreen(container, onBack = { nav.popBackStack() })
                 }
                 composable(RANSOMWARE_ROUTE) {
                     RansomwareScreen(onBack = { nav.popBackStack() })

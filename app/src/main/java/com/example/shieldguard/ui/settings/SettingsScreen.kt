@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VpnKey
@@ -56,6 +57,7 @@ fun SettingsScreen(
     container: AppContainer,
     onOpenWireGuard: () -> Unit,
     onOpenRansomware: () -> Unit,
+    onOpenQuarantine: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -124,6 +126,7 @@ fun SettingsScreen(
         }
 
         SectionLabel("More")
+        NavCard(Icons.Filled.Lock, Palette.Critical, "Quarantine", "Locked infected files: restore or delete", onOpenQuarantine)
         NavCard(Icons.Filled.VpnKey, Palette.Cyan, "WireGuard VPN", "Hide your IP with your own server", onOpenWireGuard)
         NavCard(Icons.Filled.HealthAndSafety, Palette.Warning, "Ransomware recovery", "Step-by-step checklist", onOpenRansomware)
         NavCard(Icons.Filled.Phone, Palette.Safe, "Call screening", "Block premium-rate and spam numbers") {

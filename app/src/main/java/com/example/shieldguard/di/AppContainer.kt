@@ -20,6 +20,7 @@ import com.example.shieldguard.scanner.AppScanner
 import com.example.shieldguard.scanner.FileScanner
 import com.example.shieldguard.scanner.HttpThreatIntelClient
 import com.example.shieldguard.scanner.NoOpThreatIntelClient
+import com.example.shieldguard.scanner.QuarantineManager
 import com.example.shieldguard.scanner.SignatureDatabase
 import com.example.shieldguard.scanner.ThreatIntelClient
 import kotlinx.coroutines.CoroutineScope
@@ -68,9 +69,29 @@ class AppContainer(context: Context) {
     val wifiInspector = WifiInspector(context)
     val privacyAuditor = PrivacyAuditor(context)
     val deviceHealth = DeviceHealth()
-    val orchestrator = SecurityCheckOrchestrator(appScanner, fileScanner, wifiInspector, deviceHealth, history)
+    val orchestrator = SecurityCheckOrchestrator(appScanner, fileScanner, wifiInspector, deviceHealth, history, settings)
     val wireGuard by lazy { WireGuardManager(context) }
 
     /** Latest scan result, shared between the dashboard and the results screen. */
     val lastQuickScan = MutableStateFlow<SecurityCheckOrchestrator.QuickScanResult?>(null)
+
+    val quarantine = QuarantineManager(context)
+
+    /** Packages the user marked as trusted; screens observe this. */
+    val trustedApps = MutableStateFlow(settings.trustedApps)
+
+    fun setTrusted(packageName: String, trusted: Boolean) {
+        settings.setTrusted(packageName, trusted)
+        trustedApps.value = settings.trustedApps
+        lastQuickScan.value?.let { lastQuickScan.value = orchestrator.rescore(it) }
+    }
+
+    /** Drops a handled (quarantined or deleted) file from the last result and updates the score. */
+    fun resolveFileThreat(name: String) {
+        lastQuickScan.value?.let { result ->
+            lastQuickScan.value = orchestrator.rescore(
+                result.copy(fileThreats = result.fileThreats.filterNot { it.name == name }),
+            )
+        }
+    }
 }

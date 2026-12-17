@@ -14,6 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 
+/** True when the app matched a malware signature or the threat-intel service, not just risky permissions. */
+fun AppScanReport.isMalware(): Boolean = findings.any { it.id == "sig_match" || it.id.startsWith("intel_") }
+
 /**
  * Runs scans off the main thread.
  * Quick scan: user apps, Wi-Fi, device health. Full scan: every app (system apps too) and,
@@ -25,6 +28,7 @@ class SecurityCheckOrchestrator(
     private val wifiInspector: WifiInspector,
     private val deviceHealth: DeviceHealth,
     private val history: ScanHistoryRepository,
+    private val settings: AppSettings,
 ) {
     data class QuickScanResult(
         val score: ScoreBreakdown,
@@ -80,21 +84,10 @@ class SecurityCheckOrchestrator(
         val rooted = runCatching { deviceHealth.isRooted() }.getOrDefault(false)
         val patch = runCatching { deviceHealth.patchAgeDays() }.getOrNull()
 
-        val criticalApps = apps.count { it.level == ThreatLevel.CRITICAL }
-        val score = SecurityScoreEngine.compute(
-            SecuritySnapshot(
-                daysSinceLastScan = 0,                       // we just scanned
-                criticalAppFindings = criticalApps + fileThreats.size,
-                warningAppFindings = apps.count { it.level == ThreatLevel.WARNING },
-                patchAgeDays = patch,
-                rooted = rooted,
-                wifiRisk = wifi.risk,
-                permissionRisk = min(100, apps.count { !it.isSystemApp && it.riskScore >= 40 } * 15),
-            ),
-        )
-
+        val score = computeScore(apps, fileThreats.size, wifi.risk, rooted, patch)
+        val malware = apps.count { it.isMalware() } + fileThreats.size
         val verdict = when {
-            criticalApps > 0 || fileThreats.isNotEmpty() || score.total < 50 -> "CRITICAL"
+            malware > 0 || score.total < 50 -> "CRITICAL"
             score.total < 80 -> "WARNING"
             else -> "SAFE"
         }
@@ -121,6 +114,40 @@ class SecurityCheckOrchestrator(
             filesScanned = filesScanned,
             fileThreats = fileThreats,
             storageSkipped = storageSkipped,
+        )
+    }
+
+    /** Recomputes the score after the user trusts an app or removes an infected file. */
+    fun rescore(result: QuickScanResult): QuickScanResult = result.copy(
+        score = computeScore(result.apps, result.fileThreats.size, result.wifi.risk, result.rooted, result.patchAgeDays),
+    )
+
+    /**
+     * Only real malware (signature or threat-intel matches, infected files) zeroes the scan component.
+     * Risky-permission apps lower it partially; apps the user marked trusted are ignored.
+     */
+    private fun computeScore(
+        apps: List<AppScanReport>,
+        fileThreats: Int,
+        wifiRisk: Int,
+        rooted: Boolean,
+        patch: Int?,
+    ): ScoreBreakdown {
+        val trusted = settings.trustedApps
+        val untrusted = apps.filter { it.packageName !in trusted }
+        val malware = untrusted.count { it.isMalware() }
+        val needsReview = untrusted.count { !it.isMalware() && it.level != ThreatLevel.SAFE }
+        val highRisk = untrusted.count { !it.isMalware() && it.level == ThreatLevel.CRITICAL }
+        return SecurityScoreEngine.compute(
+            SecuritySnapshot(
+                daysSinceLastScan = 0,
+                criticalAppFindings = malware + fileThreats,
+                warningAppFindings = highRisk,
+                patchAgeDays = patch,
+                rooted = rooted,
+                wifiRisk = wifiRisk,
+                permissionRisk = min(100, needsReview * 6),
+            ),
         )
     }
 }
